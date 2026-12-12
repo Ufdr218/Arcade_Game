@@ -16,6 +16,21 @@ class Game(arcade.Window):
         self.player_list = arcade.SpriteList()
         self.player_list.append(self.player)
 
+        self.attack_list = arcade.SpriteList()
+        self.attack_list.append(self.player.attack_hitbox)
+
+        self.enemy_list = arcade.SpriteList()
+        apple = arcade.Sprite("resources/apple.png", scale=1.5)
+        apple.center_x = 500
+        apple.center_y = 250
+        apple.hp = 5
+        self.enemy_list.append(apple)
+        apple2 = arcade.Sprite("resources/apple.png", scale=1.5)
+        apple2.center_x = 600
+        apple2.center_y = 150
+        apple2.hp = 5
+        self.enemy_list.append(apple2)
+
         self.wall_list = arcade.SpriteList(use_spatial_hash=True)
         for x in range(-500, 1700, 50):
             wall = arcade.Sprite("resources/apple.png", scale=1.0)
@@ -35,6 +50,9 @@ class Game(arcade.Window):
             self.player_list.draw_hit_boxes()
             self.wall_list.draw()
             self.wall_list.draw_hit_boxes()
+            self.enemy_list.draw()
+            self.enemy_list.draw_hit_boxes()
+            self.attack_list.draw_hit_boxes()
 
         with self.gui_camera.activate():
             arcade.draw_text("HP: 5", 20, C.SCREEN_HEIGHT - 40, arcade.color.BLACK, 20)
@@ -42,6 +60,20 @@ class Game(arcade.Window):
     def on_update(self, delta_time):
         self.physics_engine.update()
         self.player.update_player(delta_time, self.physics_engine.can_jump())
+
+        if self.player.state == "attack":
+            hit_list = arcade.check_for_collision_with_list(self.player.attack_hitbox, self.enemy_list)
+            hit_any = False
+            for enemy in hit_list:
+                if enemy not in self.player.hit_enemies:
+                    self.player.hit_enemies.add(enemy)
+                    enemy.hp -= 1
+                    hit_any = True
+                    if enemy.hp <= 0:
+                        self.enemy_list.remove(enemy)
+                    print(enemy.hp)
+            if hit_any:
+                self.player.apply_attack_recoil()
 
         cam_x, cam_y = self.world_camera.position
         target_x = arcade.math.clamp(cam_x, self.player.center_x - C.DEADZONE_HALF_WIDTH, self.player.center_x + C.DEADZONE_HALF_WIDTH)

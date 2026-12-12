@@ -38,11 +38,14 @@ class Player(arcade.Sprite):
         )
 
         self.move_keys = []
+        self.attack_hitbox = arcade.SpriteSolidColor(65, 55, color=(255, 0, 0, 100))
+        self.hit_enemies = set()
         self.state = "idle"
         self.direction = "right"
         self.anim_index = 0
         self.anim_timer = 0
         self.coyote_timer = C.COYOTE_TIME
+        self.recoil_timer = 0
 
         self.abilities = {
 
@@ -62,13 +65,18 @@ class Player(arcade.Sprite):
             self.fall_frames = self.fall_frames_left
             self.attack_frames = self.attack_frames_left
 
+        if self.recoil_timer > 0:
+            self.recoil_timer -= delta_time
+            if self.recoil_timer <= 0:
+                self.update_player_speed()
+
         if can_jump:
             self.coyote_timer = C.COYOTE_TIME
         else:
             self.coyote_timer -= delta_time
 
         if self.state == "attack":
-            if can_jump:
+            if can_jump and self.recoil_timer <= 0:
                 self.change_x = 0
             self.anim_timer += delta_time
             if self.anim_timer >= C.ATTACK_ANIMATION_SPEED:
@@ -77,9 +85,11 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.attack_frames):
                     self.state = "idle"
                     self.anim_index = 0
+                    self.hit_enemies = set()
                     self.update_player_speed()
                     return
             self.texture = self.attack_frames[self.anim_index]
+            self.update_attack_hitbox()
             return
 
         if not can_jump:
@@ -126,6 +136,7 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.fall_frames_right):
                     self.anim_index = len(self.fall_frames_right) - 1
             self.texture = self.fall_frames[self.anim_index]
+        self.update_attack_hitbox()
 
     def on_key_press(self, key, can_jump):
         if key in (arcade.key.LEFT, arcade.key.A):
@@ -181,3 +192,16 @@ class Player(arcade.Sprite):
             self.anim_index = 0
             if can_jump:
                 self.change_x = 0
+
+    def update_attack_hitbox(self):
+        if self.state == "attack" and 4 <= self.anim_index <= 10:
+            offset_x = 45 if self.direction == "right" else -45
+            self.attack_hitbox.center_x = self.center_x + offset_x
+            self.attack_hitbox.center_y = self.center_y - 5
+        else:
+            self.attack_hitbox.center_x = 10000
+            self.attack_hitbox.center_y = 10000
+
+    def apply_attack_recoil(self):
+        self.recoil_timer = 0.1
+        self.change_x = -C.ATTACK_RECOIL_SPEED if self.direction == "right" else C.ATTACK_RECOIL_SPEED
