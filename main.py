@@ -53,6 +53,9 @@ class Game(arcade.Window):
     def on_key_press(self, key, modifiers):
         self.player.on_key_press(key, self.physics_engine.can_jump())
 
+    def on_mouse_press(self, x, y, button, modifiers):
+        self.player.on_mouse_press(button, self.physics_engine.can_jump())
+
     def on_key_release(self, key, modifiers):
         self.player.on_key_release(key)
 

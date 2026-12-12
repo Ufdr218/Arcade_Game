@@ -19,6 +19,12 @@ class Player(arcade.Sprite):
         self.idle_frames = self.idle_frames_right
         self.run_frames_right, self.run_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Run", "Warrior_Run", 8, trim_right=12)
         self.run_frames = self.run_frames_right
+        self.jump_frames_right, self.jump_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Jump", "Warrior_Jump", 3, trim_right=12)
+        self.jump_frames = self.jump_frames_right
+        self.fall_frames_right, self.fall_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Fall", "Warrior_Fall", 3, trim_right=12)
+        self.fall_frames = self.fall_frames_right
+        self.attack_frames_right, self.attack_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Attack", "Warrior_Attack", 12, trim_right=0)
+        self.attack_frames = self.attack_frames_right
         super().__init__(self.idle_frames[0], scale=2)
         self.hit_box = arcade.hitbox.RotatableHitBox(
             points=[
@@ -43,23 +49,50 @@ class Player(arcade.Sprite):
         }
 
     def update_player(self, delta_time, can_jump):
+        if self.direction == "right":
+            self.idle_frames = self.idle_frames_right
+            self.run_frames = self.run_frames_right
+            self.jump_frames = self.jump_frames_right
+            self.fall_frames = self.fall_frames_right
+            self.attack_frames = self.attack_frames_right
+        else:
+            self.idle_frames = self.idle_frames_left
+            self.run_frames = self.run_frames_left
+            self.jump_frames = self.jump_frames_left
+            self.fall_frames = self.fall_frames_left
+            self.attack_frames = self.attack_frames_left
+
         if can_jump:
             self.coyote_timer = C.COYOTE_TIME
         else:
             self.coyote_timer -= delta_time
+
+        if self.state == "attack":
+            if can_jump:
+                self.change_x = 0
+            self.anim_timer += delta_time
+            if self.anim_timer >= C.ATTACK_ANIMATION_SPEED:
+                self.anim_timer = 0
+                self.anim_index += 1
+                if self.anim_index >= len(self.attack_frames):
+                    self.state = "idle"
+                    self.anim_index = 0
+                    self.update_player_speed()
+                    return
+            self.texture = self.attack_frames[self.anim_index]
+            return
+
+        if not can_jump:
+            new_state = "jump" if self.change_y > 0 else "fall"
+        elif self.move_keys:
+            new_state = "run"
+        else:
+            new_state = "idle"
         
-        new_state = "run" if self.move_keys else "idle"
         if new_state != self.state:
             self.state = new_state
             self.anim_timer = 0
             self.anim_index = 0
-        
-        if self.direction == "right":
-            self.idle_frames = self.idle_frames_right
-            self.run_frames = self.run_frames_right
-        else:
-            self.idle_frames = self.idle_frames_left
-            self.run_frames = self.run_frames_left
         
         if self.state == "idle":
             self.anim_timer += delta_time
@@ -77,6 +110,22 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.run_frames_right):
                     self.anim_index -= len(self.run_frames_right)
             self.texture = self.run_frames[self.anim_index]
+        elif self.state == "jump":
+            self.anim_timer += delta_time
+            if self.anim_timer >= C.ANIMATION_SPEED:
+                self.anim_timer = 0
+                self.anim_index += 1
+                if self.anim_index >= len(self.jump_frames_right):
+                    self.anim_index = len(self.jump_frames_right) - 1
+            self.texture = self.jump_frames[self.anim_index]
+        elif self.state == "fall":
+            self.anim_timer += delta_time
+            if self.anim_timer >= C.ANIMATION_SPEED:
+                self.anim_timer = 0
+                self.anim_index += 1
+                if self.anim_index >= len(self.fall_frames_right):
+                    self.anim_index = len(self.fall_frames_right) - 1
+            self.texture = self.fall_frames[self.anim_index]
 
     def on_key_press(self, key, can_jump):
         if key in (arcade.key.LEFT, arcade.key.A):
@@ -89,6 +138,8 @@ class Player(arcade.Sprite):
             if can_jump or self.coyote_timer > 0:
                 self.coyote_timer = 0
                 self.change_y = C.PLAYER_JUMP_SPEED
+        elif key == arcade.key.J:
+            self.start_attack(can_jump)
 
     def on_key_release(self, key):
         if key in (arcade.key.LEFT, arcade.key.A):
@@ -103,7 +154,14 @@ class Player(arcade.Sprite):
             if self.change_y > 0:
                 self.change_y *= 0.5
 
+    def on_mouse_press(self, button, can_jump):
+        if button == arcade.MOUSE_BUTTON_LEFT:
+            self.start_attack(can_jump) 
+
     def update_player_speed(self):
+        if self.state == "attack":
+            return
+        
         if not self.move_keys:
             self.change_x = 0
             return
@@ -115,3 +173,11 @@ class Player(arcade.Sprite):
         elif last_direction == "right":
             self.change_x = C.PLAYER_MOVE_SPEED
             self.direction = "right"
+
+    def start_attack(self, can_jump):
+        if self.state != "attack":
+            self.state = "attack"
+            self.anim_timer = 0
+            self.anim_index = 0
+            if can_jump:
+                self.change_x = 0
