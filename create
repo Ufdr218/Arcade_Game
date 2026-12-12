@@ -1,0 +1,72 @@
+import arcade
+SCREEN_WIDTH = 1000
+SCREEN_HEIGHT = 800
+SCREEN_TITLE = "Arcade"
+GRAVITY = 1800
+class MyGame(arcade.Window):
+    def __init__(self, width, height, title):
+        super().__init__(width, height, title)
+        arcade.set_background_color(arcade.color.BLACK)
+        self.setup()
+
+    def setup(self):
+        self.plate_list = arcade.shape_list.ShapeElementList()
+        self.plate = []
+        self.plates_sprite = arcade.SpriteList()
+        self.all_sprites = arcade.SpriteList()
+
+    def on_key_press(self, key, modifiers):
+        if key == arcade.key.Z:
+            if self.plate:
+                self.plate = []
+            elif len(self.plate_list) > 0:
+                self.plate_list.remove(self.plate_list[-1])
+        if key == arcade.key.X:
+            plates = []
+            for i in self.plates_sprite:
+                plates.append((i.center_x, i.center_y, i.width, i.height))
+            print(plates)
+
+    def on_mouse_press(self, x, y, button, modifiers):
+        if button == arcade.MOUSE_BUTTON_RIGHT:
+            if len(self.plate) < 1:
+                self.plate.append((x, y))
+
+            else:
+                self.plate.append((x, y))
+                rectangle = (arcade.shape_list.create_rectangle_filled((self.plate[0][0] +
+                        self.plate[1][0]) / 2,
+                        (self.plate[0][1] + self.plate[1][1]) / 2,
+                        abs(self.plate[1][0] - self.plate[0][0]),
+                        abs(self.plate[1][1] - self.plate[0][1]),
+                        (128,128,128)))
+                rectangle_sprite = arcade.SpriteSolidColor(
+                    width=max(self.plate[1][0], self.plate[0][0]) - min(self.plate[1][0], self.plate[0][0]),
+                    height=max(self.plate[1][1], self.plate[0][1]) - min(self.plate[1][1], self.plate[0][1]),
+                    color=(255, 255, 255)
+                )
+                rectangle_sprite.center_x = (self.plate[0][0] +
+                        self.plate[1][0]) / 2
+                rectangle_sprite.center_y = (self.plate[0][1] + self.plate[1][1]) / 2
+                self.plates_sprite.append(rectangle_sprite)
+                self.plate_list.append(rectangle)
+                self.all_sprites.append(rectangle_sprite)
+                self.plate = []
+
+    def on_draw(self):
+        self.clear()
+        if self.plate_list:
+            self.plate_list.draw()
+        self.all_sprites.draw()
+
+def setup_game(width=800, height=600, title="Cross"):
+    game = MyGame(width, height, title)
+    return game
+
+
+def main():
+    setup_game(SCREEN_WIDTH, SCREEN_HEIGHT, SCREEN_TITLE)
+    arcade.run()
+
+
+main()
