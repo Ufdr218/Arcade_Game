@@ -26,19 +26,22 @@ class Player(arcade.Sprite):
         self.attack_frames_right, self.attack_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Attack", "Warrior_Attack", 12, trim_right=0)
         self.attack_frames = self.attack_frames_right
         super().__init__(self.idle_frames[0], scale=2)
+        self.hp = C.PLAYER_MAX_HP
+        self.invulnerable_timer = 0
+        self.knockback_timer = 0
         self.hit_box = arcade.hitbox.RotatableHitBox(
             points=[
                 (-8, -22),
                 (8, -22),
-                (8, 14),
-                (-8, 14)
+                (8, 11),
+                (-8, 11)
             ],
             position=self.position,
             scale = self.scale
         )
 
         self.move_keys = []
-        self.attack_hitbox = arcade.SpriteSolidColor(65, 55, color=(255, 0, 0, 100))
+        self.attack_hitbox = arcade.SpriteSolidColor(65, 65, color=(255, 0, 0, 100))
         self.hit_enemies = set()
         self.state = "idle"
         self.direction = "right"
@@ -52,6 +55,17 @@ class Player(arcade.Sprite):
         }
 
     def update_player(self, delta_time, can_jump):
+        if self.invulnerable_timer > 0:
+            self.invulnerable_timer -= delta_time
+            self.alpha = 120 if int(self.invulnerable_timer * 15) % 2 == 0 else 255
+        else:
+            self.alpha = 255
+
+        if self.knockback_timer > 0:
+            self.knockback_timer -= delta_time
+            if self.knockback_timer <= 0:
+                self.update_player_speed()
+        
         if self.direction == "right":
             self.idle_frames = self.idle_frames_right
             self.run_frames = self.run_frames_right
@@ -146,6 +160,8 @@ class Player(arcade.Sprite):
             self.move_keys.append("right")
             self.update_player_speed()
         elif key in (arcade.key.UP, arcade.key.SPACE):
+            if self.knockback_timer > 0:
+                return
             if can_jump or self.coyote_timer > 0:
                 self.coyote_timer = 0
                 self.change_y = C.PLAYER_JUMP_SPEED
@@ -172,7 +188,10 @@ class Player(arcade.Sprite):
     def update_player_speed(self):
         if self.state == "attack":
             return
-        
+        if self.knockback_timer > 0:
+            return
+        if self.recoil_timer > 0:
+            return    
         if not self.move_keys:
             self.change_x = 0
             return
@@ -205,3 +224,15 @@ class Player(arcade.Sprite):
     def apply_attack_recoil(self):
         self.recoil_timer = 0.1
         self.change_x = -C.ATTACK_RECOIL_SPEED if self.direction == "right" else C.ATTACK_RECOIL_SPEED
+
+    def take_damage(self, source_x, damage=1):
+        if self.invulnerable_timer > 0:
+            return
+
+        self.hp = max(0, self.hp - damage)
+        self.invulnerable_timer = C.INVULNERABLE_TIME
+        self.knockback_timer = C.KNOCKBACK_TIME
+
+        knockback_direction = -1 if source_x > self.center_x else 1
+        self.change_x = knockback_direction * C.KNOCKBACK_SPEED_X
+        self.change_y = C.KNOCKBACK_SPEED_Y
