@@ -25,6 +25,10 @@ class Player(arcade.Sprite):
         self.fall_frames = self.fall_frames_right
         self.attack_frames_right, self.attack_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Attack", "Warrior_Attack", 12, trim_right=0)
         self.attack_frames = self.attack_frames_right
+        self.hurt_frames_right, self.hurt_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Hurt-Effect", "Warrior_hurt", 4, trim_right=12)
+        self.hurt_frames = self.hurt_frames_right
+        self.death_frames_right, self.death_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Death-Effect", "Warrior_Death", 11, trim_right=12)
+        self.death_frames = self.death_frames_right
         super().__init__(self.idle_frames[0], scale=2)
         self.hp = C.PLAYER_MAX_HP
         self.invulnerable_timer = 0
@@ -49,15 +53,27 @@ class Player(arcade.Sprite):
         self.anim_timer = 0
         self.coyote_timer = C.COYOTE_TIME
         self.recoil_timer = 0
-
+        self.is_dead = False
         self.abilities = {
 
         }
 
     def update_player(self, delta_time, can_jump):
-        if self.invulnerable_timer > 0:
+        if self.state == "death":
+            self.alpha = 255
+            self.color = arcade.color.WHITE
+        elif self.invulnerable_timer > 0:
             self.invulnerable_timer -= delta_time
-            self.alpha = 120 if int(self.invulnerable_timer * 15) % 2 == 0 else 255
+            if int(self.invulnerable_timer * 15) % 2 != 0:
+                self.alpha = 255
+                if self.hp == 1:
+                    self.color = (255, 80, 80)
+                else:
+                    self.color = arcade.color.WHITE
+            else:
+                self.alpha = 120
+                self.color = arcade.color.WHITE
+
         else:
             self.alpha = 255
 
@@ -72,12 +88,16 @@ class Player(arcade.Sprite):
             self.jump_frames = self.jump_frames_right
             self.fall_frames = self.fall_frames_right
             self.attack_frames = self.attack_frames_right
+            self.hurt_frames = self.hurt_frames_right
+            self.death_frames = self.death_frames_right
         else:
             self.idle_frames = self.idle_frames_left
             self.run_frames = self.run_frames_left
             self.jump_frames = self.jump_frames_left
             self.fall_frames = self.fall_frames_left
             self.attack_frames = self.attack_frames_left
+            self.hurt_frames = self.hurt_frames_left
+            self.death_frames = self.death_frames_left
 
         if self.recoil_timer > 0:
             self.recoil_timer -= delta_time
@@ -89,6 +109,33 @@ class Player(arcade.Sprite):
         else:
             self.coyote_timer -= delta_time
 
+        if self.state == "death":
+            self.alpha = 255
+            self.anim_timer += delta_time
+            if self.anim_timer >= C.ANIMATION_SPEED:
+                self.anim_timer = 0
+                self.anim_index += 1
+                if self.anim_index >= len(self.death_frames):
+                    self.anim_index = len(self.death_frames) - 1
+                    self.is_dead = True
+            self.texture = self.death_frames[self.anim_index]
+            self.update_attack_hitbox()
+            return
+
+        if self.state == "hurt":
+            self.anim_timer += delta_time
+            if self.anim_timer >= 0.05:
+                self.anim_timer = 0
+                self.anim_index += 1
+                if self.anim_index >= len(self.hurt_frames):
+                    self.state = "idle"
+                    self.anim_index = 0
+                    self.update_player_speed()
+                    return
+            self.texture = self.hurt_frames[self.anim_index]
+            self.update_attack_hitbox()
+            return
+        self.color = arcade.color.WHITE
         if self.state == "attack":
             if can_jump and self.recoil_timer <= 0:
                 self.change_x = 0
@@ -126,6 +173,7 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.idle_frames_right):
                     self.anim_index -= len(self.idle_frames_right)
             self.texture = self.idle_frames[self.anim_index]
+
         elif self.state == "run":
             self.anim_timer += delta_time
             if self.anim_timer >= C.ANIMATION_SPEED:
@@ -134,6 +182,7 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.run_frames_right):
                     self.anim_index -= len(self.run_frames_right)
             self.texture = self.run_frames[self.anim_index]
+
         elif self.state == "jump":
             self.anim_timer += delta_time
             if self.anim_timer >= C.ANIMATION_SPEED:
@@ -142,6 +191,7 @@ class Player(arcade.Sprite):
                 if self.anim_index >= len(self.jump_frames_right):
                     self.anim_index = len(self.jump_frames_right) - 1
             self.texture = self.jump_frames[self.anim_index]
+
         elif self.state == "fall":
             self.anim_timer += delta_time
             if self.anim_timer >= C.ANIMATION_SPEED:
@@ -153,6 +203,8 @@ class Player(arcade.Sprite):
         self.update_attack_hitbox()
 
     def on_key_press(self, key, can_jump):
+        if self.state == "death":
+            return
         if key in (arcade.key.LEFT, arcade.key.A):
             self.move_keys.append("left")
             self.update_player_speed()
@@ -182,11 +234,13 @@ class Player(arcade.Sprite):
                 self.change_y *= 0.5
 
     def on_mouse_press(self, button, can_jump):
+        if self.state == "death":
+            return
         if button == arcade.MOUSE_BUTTON_LEFT:
             self.start_attack(can_jump) 
 
     def update_player_speed(self):
-        if self.state == "attack":
+        if self.state in ("attack", "death"):
             return
         if self.knockback_timer > 0:
             return
@@ -226,13 +280,22 @@ class Player(arcade.Sprite):
         self.change_x = -C.ATTACK_RECOIL_SPEED if self.direction == "right" else C.ATTACK_RECOIL_SPEED
 
     def take_damage(self, source_x, damage=1):
-        if self.invulnerable_timer > 0:
+        if self.invulnerable_timer > 0 or self.state == "death" or self.hp <= 0:
             return
 
         self.hp = max(0, self.hp - damage)
         self.invulnerable_timer = C.INVULNERABLE_TIME
         self.knockback_timer = C.KNOCKBACK_TIME
+        self.anim_timer = 0
+        self.anim_index = 0
 
+        if self.hp <= 0:
+            self.state = "death"
+            self.change_x = 0
+            self.hit_enemies = set()
+            return
+
+        self.state = "hurt"
         knockback_direction = -1 if source_x > self.center_x else 1
         self.change_x = knockback_direction * C.KNOCKBACK_SPEED_X
         self.change_y = C.KNOCKBACK_SPEED_Y

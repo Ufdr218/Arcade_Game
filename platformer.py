@@ -31,7 +31,7 @@ class Platformer(arcade.View):
         self.enemy_list.append(apple)
         apple2 = arcade.Sprite("resources/apple.png", scale=1.5)
         apple2.center_x = 550
-        apple2.center_y = 250
+        apple2.center_y = 150
         apple2.hp = 5
         self.enemy_list.append(apple2)
 
@@ -82,8 +82,9 @@ class Platformer(arcade.View):
         enemy_hits = arcade.check_for_collision_with_list(self.player, self.enemy_list)
         if enemy_hits:
             self.player.take_damage(enemy_hits[0].center_x, 1)
-            if self.player.hp <= 0:
-                self.window.show_view(Menu())
+        if self.player.is_dead:
+            self.window.show_view(Menu())
+            return
 
         cam_x, cam_y = self.world_camera.position
         target_x = arcade.math.clamp(cam_x, self.player.center_x - C.DEADZONE_HALF_WIDTH, self.player.center_x + C.DEADZONE_HALF_WIDTH)
