@@ -25,6 +25,8 @@ class Player(arcade.Sprite):
         self.fall_frames = self.fall_frames_right
         self.attack_frames_right, self.attack_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Attack", "Warrior_Attack", 12, trim_right=0)
         self.attack_frames = self.attack_frames_right
+        self.dash_frames_right, self.dash_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Dash", "Warrior_Dash", 7, trim_right=12)
+        self.dash_frames = self.dash_frames_right
         self.hurt_frames_right, self.hurt_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Hurt-Effect", "Warrior_hurt", 4, trim_right=12)
         self.hurt_frames = self.hurt_frames_right
         self.death_frames_right, self.death_frames_left = load_animation_frames("resources/Warrior/Individual Sprite/Death-Effect", "Warrior_Death", 11, trim_right=12)
@@ -33,6 +35,9 @@ class Player(arcade.Sprite):
         self.hp = C.PLAYER_MAX_HP
         self.invulnerable_timer = 0
         self.knockback_timer = 0
+        self.dash_timer = 0
+        self.dash_cooldown_timer = 0
+        self.can_air_dash = True
         self.hit_box = arcade.hitbox.RotatableHitBox(
             points=[
                 (-8, -22),
@@ -45,17 +50,19 @@ class Player(arcade.Sprite):
         )
 
         self.move_keys = []
-        self.attack_hitbox = arcade.SpriteSolidColor(65, 65, color=(255, 0, 0, 100))
+        self.attack_hitbox = arcade.SpriteSolidColor(75, 65, color=(255, 0, 0, 100))
         self.hit_enemies = set()
         self.state = "idle"
         self.direction = "right"
         self.anim_index = 0
         self.anim_timer = 0
         self.coyote_timer = C.COYOTE_TIME
+        self.jump_buffer_timer = 0
+        self.jump_held = False
         self.recoil_timer = 0
         self.is_dead = False
         self.abilities = {
-
+            "dash": True
         }
 
     def update_player(self, delta_time, can_jump):
@@ -81,6 +88,22 @@ class Player(arcade.Sprite):
             self.knockback_timer -= delta_time
             if self.knockback_timer <= 0:
                 self.update_player_speed()
+
+        if self.jump_buffer_timer > 0:
+            self.jump_buffer_timer -= delta_time
+
+        if self.jump_buffer_timer > 0 and (can_jump or self.coyote_timer > 0):
+            if self.state not in ("dash", "hurt", "death") and self.knockback_timer <= 0:
+                self.jump_buffer_timer = 0
+                self.coyote_timer = 0
+                self.change_y = C.PLAYER_JUMP_SPEED
+                if not self.jump_held:
+                    self.change_y *= 0.5
+
+        if self.dash_cooldown_timer > 0:
+            self.dash_cooldown_timer -= delta_time
+        if can_jump:
+            self.can_air_dash = True
         
         if self.direction == "right":
             self.idle_frames = self.idle_frames_right
@@ -88,6 +111,7 @@ class Player(arcade.Sprite):
             self.jump_frames = self.jump_frames_right
             self.fall_frames = self.fall_frames_right
             self.attack_frames = self.attack_frames_right
+            self.dash_frames = self.dash_frames_right
             self.hurt_frames = self.hurt_frames_right
             self.death_frames = self.death_frames_right
         else:
@@ -96,6 +120,7 @@ class Player(arcade.Sprite):
             self.jump_frames = self.jump_frames_left
             self.fall_frames = self.fall_frames_left
             self.attack_frames = self.attack_frames_left
+            self.dash_frames = self.dash_frames_left
             self.hurt_frames = self.hurt_frames_left
             self.death_frames = self.death_frames_left
 
@@ -135,7 +160,26 @@ class Player(arcade.Sprite):
             self.texture = self.hurt_frames[self.anim_index]
             self.update_attack_hitbox()
             return
+        
         self.color = arcade.color.WHITE
+
+        if self.state == "dash":
+            self.change_y = C.GRAVITY
+            self.dash_timer -= delta_time
+            if self.dash_timer <= 0:
+                self.state = "idle"
+                self.change_y = 0
+                self.anim_index = 0
+                self.update_player_speed()
+                return
+            self.anim_timer += delta_time
+            if self.anim_timer >= C.DASH_DURATION / len(self.dash_frames_right):
+                self.anim_timer = 0
+                self.anim_index = min(self.anim_index + 1, len(self.dash_frames_right) - 1)
+            self.texture = self.dash_frames[self.anim_index]
+            self.update_attack_hitbox()
+            return
+        
         if self.state == "attack":
             if can_jump and self.recoil_timer <= 0:
                 self.change_x = 0
@@ -211,12 +255,15 @@ class Player(arcade.Sprite):
         elif key in (arcade.key.RIGHT, arcade.key.D):
             self.move_keys.append("right")
             self.update_player_speed()
+        elif key == arcade.key.K:
+            self.start_dash(can_jump)
         elif key in (arcade.key.UP, arcade.key.SPACE):
             if self.knockback_timer > 0:
                 return
-            if can_jump or self.coyote_timer > 0:
-                self.coyote_timer = 0
-                self.change_y = C.PLAYER_JUMP_SPEED
+            if self.state == "dash":
+                return
+            self.jump_buffer_timer = C.JUMP_BUFFER_TIME
+            self.jump_held = True
         elif key == arcade.key.J:
             self.start_attack(can_jump)
 
@@ -230,6 +277,7 @@ class Player(arcade.Sprite):
                 self.move_keys.remove("right")
             self.update_player_speed()
         elif key in (arcade.key.UP, arcade.key.SPACE):
+            self.jump_held = False
             if self.change_y > 0:
                 self.change_y *= 0.5
 
@@ -237,10 +285,12 @@ class Player(arcade.Sprite):
         if self.state == "death":
             return
         if button == arcade.MOUSE_BUTTON_LEFT:
-            self.start_attack(can_jump) 
+            self.start_attack(can_jump)
+        elif button == arcade.MOUSE_BUTTON_RIGHT:
+            self.start_dash(can_jump) 
 
     def update_player_speed(self):
-        if self.state in ("attack", "death"):
+        if self.state in ("attack", "death", "dash"):
             return
         if self.knockback_timer > 0:
             return
@@ -267,7 +317,7 @@ class Player(arcade.Sprite):
                 self.change_x = 0
 
     def update_attack_hitbox(self):
-        if self.state == "attack" and 4 <= self.anim_index <= 10:
+        if self.state == "attack" and 0 <= self.anim_index <= 10:
             offset_x = 45 if self.direction == "right" else -45
             self.attack_hitbox.center_x = self.center_x + offset_x
             self.attack_hitbox.center_y = self.center_y - 5
@@ -278,6 +328,27 @@ class Player(arcade.Sprite):
     def apply_attack_recoil(self):
         self.recoil_timer = 0.1
         self.change_x = -C.ATTACK_RECOIL_SPEED if self.direction == "right" else C.ATTACK_RECOIL_SPEED
+
+    def start_dash(self, can_jump):
+        if not self.abilities.get("dash", False):
+            return
+        if self.state in ("dash", "hurt", "death") or self.dash_cooldown_timer > 0:
+            return
+        if not can_jump and not self.can_air_dash:
+            return
+
+        self.hit_enemies = set()
+        self.state = "dash"
+        self.dash_timer = C.DASH_DURATION
+        self.dash_cooldown_timer = C.DASH_COOLDOWN
+        self.anim_timer = 0
+        self.anim_index = 0
+
+        if not can_jump:
+            self.can_air_dash = False
+
+        self.change_y = 0
+        self.change_x = C.PLAYER_DASH_SPEED if self.direction == "right" else -C.PLAYER_DASH_SPEED
 
     def take_damage(self, source_x, damage=1):
         if self.invulnerable_timer > 0 or self.state == "death" or self.hp <= 0:
