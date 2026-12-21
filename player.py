@@ -1,16 +1,6 @@
 import arcade
 import constants as C
-
-
-def load_animation_frames(folder_path, prefix, count, trim_right=0):
-    right_frames = []
-    for i in range(1, count + 1):
-        tex = arcade.load_texture(f"{folder_path}/{prefix}_{i}.png")
-        if trim_right > 0:
-            tex = tex.crop(0, 0, tex.width - trim_right, tex.height)
-        right_frames.append(tex)
-    left_frames = [tex.flip_left_right() for tex in right_frames]
-    return right_frames, left_frames
+from load_animation import load_animation_frames
 
 
 class Player(arcade.Sprite):
@@ -50,7 +40,7 @@ class Player(arcade.Sprite):
         )
 
         self.move_keys = []
-        self.attack_hitbox = arcade.SpriteSolidColor(75, 65, color=(255, 0, 0, 100))
+        self.attack_hitbox = arcade.SpriteSolidColor(80, 65, color=(255, 0, 0, 100))
         self.hit_enemies = set()
         self.state = "idle"
         self.direction = "right"
@@ -62,7 +52,7 @@ class Player(arcade.Sprite):
         self.recoil_timer = 0
         self.is_dead = False
         self.abilities = {
-            "dash": True
+            "dash": False
         }
 
     def update_player(self, delta_time, can_jump):
@@ -181,6 +171,12 @@ class Player(arcade.Sprite):
             return
         
         if self.state == "attack":
+            if self.anim_index >= 5 and self.move_keys:
+                self.state = "run"
+                self.anim_index = 0
+                self.hit_enemies = set()
+                self.update_player_speed()
+                return
             if can_jump and self.recoil_timer <= 0:
                 self.change_x = 0
             self.anim_timer += delta_time
@@ -262,6 +258,15 @@ class Player(arcade.Sprite):
                 return
             if self.state == "dash":
                 return
+            if self.state == "attack" and self.anim_index < 5:
+                return
+            if self.state == "attack":
+                self.state = "idle"
+                self.anim_index = 0
+                self.anim_timer = 0
+                self.hit_enemies = set()
+                self.update_player_speed()
+
             self.jump_buffer_timer = C.JUMP_BUFFER_TIME
             self.jump_held = True
         elif key == arcade.key.J:
@@ -317,7 +322,7 @@ class Player(arcade.Sprite):
                 self.change_x = 0
 
     def update_attack_hitbox(self):
-        if self.state == "attack" and 0 <= self.anim_index <= 10:
+        if self.state == "attack" and 0 <= self.anim_index <= 4:
             offset_x = 45 if self.direction == "right" else -45
             self.attack_hitbox.center_x = self.center_x + offset_x
             self.attack_hitbox.center_y = self.center_y - 5
