@@ -4,19 +4,29 @@ from load_animation import load_animation_frames
 import random
 
 all_attack_list = ["attack", "block", "desh", "jump_attack", "strong_attack", "ne_pridumal"]
-normal_attack_dict = {"near": ["attack", "block", "jump"], "far": ["jump_attack", "desh"]}
-rage_attack_dict = {"near": ["strong_attack", "block", "jump"], "far": ["jump_attack", "desh", "ne_pridumal"]}
+
+normal_attack_dict = {
+    "near": ["attack", "block", "jump"],
+    "far": ["jump_attack", "desh"]
+}
+
+rage_attack_dict = {
+    "near": ["strong_attack", "block", "jump"],
+    "far": ["jump_attack", "desh", "ne_pridumal"]
+}
 
 
 class Boss_another(arcade.Sprite):
-    def __init__(self, texture, scale=1.0):
+
+    def __init__(self, texture, player, scale=1.0):
         super().__init__(texture, scale=scale)
 
-        self.attack_hitbox = arcade.hitbox.RotatableHitBox(
-        points=[(-28, -64), (28, -64), (28, 8), (-28, 8)],
-        position=self.position,
-        scale=self.scale,
+        self.attack_hitbox = arcade.SpriteSolidColor(
+            30, 20,
+            color=(0, 0, 0, 0)
         )
+
+        self.player = player
         self.setup()
 
     def setup(self):
@@ -27,16 +37,53 @@ class Boss_another(arcade.Sprite):
         self.direction = "right"
         self.state = "idle"
         self.state_attack = "without"
+        self.state_mode = "normal"
+
         self.anim_index = 0
         self.anim_timer = 0
         self.hurt_flash_timer = 0
         self.death_timer = 0.15
-        self.cooldown = 0.5
-        self.cooldown_timer = 0
-        self.attack_timer = 0
-        self.remember_player_position = None
 
-        self.attack_hitbox = arcade.SpriteSolidColor(30, 20, color=(0, 0, 0, 0))
+        self.moment_player_x = 0
+        self.moment_player_y = 0
+
+        self.cooldown = 0.5
+        self.time_after_attack = 0.0
+        self.after_attack_flag = True
+
+        self.attack_timer = -1
+        self.remember_player_position = None
+        self.attack_damaged = False
+
+        self.jump_start_x = 0
+        self.jump_start_y = 0
+
+        self.jump_target_x = 0
+        self.jump_target_y = 0
+
+        self.jump_height = 150
+        self.jump_duration = 0.8
+        self.jump_damage = 20
+        self.jump_damaged = False
+
+        self.landing_hitbox = arcade.SpriteSolidColor(120, 70, color=(0, 0, 0, 0))
+        self.jump_hitbox = arcade.SpriteSolidColor(140, 70, color=(0, 0, 0, 0))
+
+        self.hide_attack_hitbox(self.landing_hitbox)
+        self.hide_attack_hitbox(self.jump_hitbox)
+
+        self.dash_start_x = 0
+        self.dash_start_y = 0
+
+        self.dash_target_x = 0
+        self.dash_target_y = 0
+
+        self.dash_delay = 0.4
+        self.dash_distance = 300
+        self.dash_duration = 0.25
+        self.dash_damage = 15
+
+        self.dash_damaged = False
 
     def set_state(self, new_state):
         if self.state != new_state:
@@ -45,118 +92,379 @@ class Boss_another(arcade.Sprite):
             self.anim_timer = 0
 
     def set_state_attack(self, new_state):
-            if self.state_attack != new_state:
-                self.state_attack = new_state
-                self.anim_index = 0
-                self.anim_timer = 0
+        if self.state_attack != new_state:
+            self.state_attack = new_state
+            self.anim_index = 0
+            self.anim_timer = 0
 
     def update_boss(self, delta_time, player):
+        if self.after_attack_flag:
+            self.time_after_attack += delta_time
         if self.state == "idle":
-            if abs(player.center_x - self.center_x) < 200 and abs(player.center_y - self.center_y) < 200:
-                    self.set_state("normal")
-        
-        if self.cooldown_timer < self.cooldown:
-            self.cooldown_timer += delta_time
+            if abs(player.center_x - self.center_x) < 900 and abs(player.center_y - self.center_y) < 900:
+                self.set_state("normal")
         else:
-            self.cooldown_timer = 0
             if self.state == "normal":
-                self.normal_attack(player)
-            elif self.state == "rage":
-                self.rage_attack(player)
-            
+                if self.time_after_attack >= self.cooldown:
+                    if self.state_mode == "normal":
+                        self.normal_attack(player)
+                    elif self.state_mode == "rage":
+                        self.rage_attack(player)
+                #прописать движение к игроку
+            elif self.state == "attack":
+                self.attack_choiser(self.state_attack, delta_time)
+            elif self.state == "lost_player":
+                ... # прописать догоняние игрока
+
+        
 
     def normal_attack(self, player):
-        chance = random.choice(["attack", "none"], weights=[0.5, 0.5])
+        chance = random.choices(["attack", "none"], weights=[0.5, 0.5])[0]
+
         if chance == "attack":
+            self.start_attack()
             distance_x = abs(player.center_x - self.center_x)
             distance_y = abs(player.center_y - self.center_y)
+            self.attack_timer = 0
+
             if distance_x < 40 and distance_y < 50:
-                attack_choice = random.choice(normal_attack_dict["near"], weights=[0.4, 0.4, 0.2])
-                self.set_state_attack(all_attack_list[attack_choice])
-            elif distance_x < 300 and distance_y < 200:
-                attack_choice = random.choice(normal_attack_dict["far"], weights=[0.45, 0.45, 0.1])
+                attack_choice = random.choices(
+                    normal_attack_dict["near"],
+                    weights=[0.4, 0.4, 0.2]
+                )[0]
+
                 self.set_state_attack(attack_choice)
+                if attack_choice == "jump_attack":
+                    self.start_jump()
+                elif attack_choice == "jump":
+                    self.start_jump_in_place()
+                elif attack_choice == "desh":
+                    self.start_dash()
+                elif attack_choice == "block":
+                    ...
+                elif attack_choice == "ne_pridumal":
+                    ...
+
             else:
-                self.set_state("lost_player")
+                attack_choice = random.choices(
+                    normal_attack_dict["far"],
+                    weights=[0.5, 0.5]
+                )[0]
+                self.set_state_attack(attack_choice)
+                if attack_choice == "jump_attack":
+                    self.start_jump()
+                elif attack_choice == "jump":
+                    self.start_jump_in_place()
+                elif attack_choice == "desh":
+                    self.start_dash()
+                elif attack_choice == "block":
+                    ...
+                elif attack_choice == "ne_pridumal":
+                    ...
+            # else:
+            #     self.set_state("lost_player")
 
     def rage_attack(self, player):
-            chance = random.choice(["attack", "none"], weights=[0.6, 0.4])
-            if chance == "attack":
-                distance_x = abs(player.center_x - self.center_x)
-                distance_y = abs(player.center_y - self.center_y)
-                if distance_x < 40 and distance_y < 50:
-                    attack_choice = random.choice(normal_attack_dict["near"], weights=[0.6, 0.1, 0.3])
-                    self.set_state(all_attack_list[attack_choice])
-                elif distance_x < 300 and distance_y < 200:
-                    attack_choice = random.choice(normal_attack_dict["far"], weights=[0.45, 0.45, 0.1])
-                    self.set_state_attack(attack_choice)
-                else:
-                    self.set_state("lost_player")#дописать догоняние
+        chance = random.choices(["attack", "none"], weights=[0.6, 0.4])[0]
 
-    def show_attack_hitbox(self, width, height, offset_x=0, offset_y=0):
+        if chance == "attack":
+            self.start_attack()
+            distance_x = abs(player.center_x - self.center_x)
+            distance_y = abs(player.center_y - self.center_y)
+            self.attack_timer = 0
+            if distance_x < 40 and distance_y < 50:
+                attack_choice = random.choices(
+                    rage_attack_dict["near"],
+                    weights=[0.6, 0.1, 0.3]
+                )[0]
 
-        self.attack_hitbox.width = width
-        self.attack_hitbox.height = height
+                self.set_state_attack(attack_choice)
+                if attack_choice == "jump_attack":
+                    self.start_jump()
+                elif attack_choice == "jump":
+                    self.start_jump_in_place()
+                elif attack_choice == "desh":
+                    self.start_dash()
+                elif attack_choice == "block":
+                    ...
+                elif attack_choice == "ne_pridumal":
+                    ...
+
+            else:
+                attack_choice = random.choices(
+                    rage_attack_dict["far"],
+                    weights=[0.45, 0.45, 0.1]
+                )[0]
+
+                self.set_state_attack(attack_choice)
+                if attack_choice == "jump_attack":
+                    self.start_jump()
+                elif attack_choice == "jump":
+                    self.start_jump_in_place()
+                elif attack_choice == "desh":
+                    self.start_dash()
+                elif attack_choice == "block":
+                    ...
+                elif attack_choice == "ne_pridumal":
+                    ...
+
+            # else:
+            #     self.set_state("lost_player")  # дописать догоняние
+
+    def show_attack_hitbox(self, hitbox, width=None, height=None,
+                           offset_x=0, offset_y=0):
+
+        if width is not None:
+            hitbox.width = width
+
+        if height is not None:
+            hitbox.height = height
 
         if self.direction == "right":
-            self.attack_hitbox.center_x = self.center_x + offset_x
+            hitbox.center_x = self.center_x + offset_x
         else:
-            self.attack_hitbox.center_x = self.center_x - offset_x
+            hitbox.center_x = self.center_x - offset_x
 
-        self.attack_hitbox.center_y = self.center_y + offset_y
+        hitbox.center_y = self.center_y + offset_y
 
-    def hide_attack_hitbox(self):
-        self.attack_hitbox.center_x = 10000
-        self.attack_hitbox.center_y = 10000
+    def hide_attack_hitbox(self, hitbox):
+        hitbox.center_x = 10000
+        hitbox.center_y = 10000
 
-    def finish_attack(self):
-        self.hide_attack_hitbox()
+    def start_attack(self):
+        self.attack_timer = 0
+        self.state = "attack"
+        self.after_attack_flag = False
+        self.attack_damaged = False
+        self.moment_player_x = self.player.center_x
+        self.moment_player_y = self.player.center_y
+
+    def finish_attack(self, hitbox):
+        self.attack_damaged = False
+        self.attack_timer = -1
+        self.hide_attack_hitbox(hitbox)
+        self.state = "normal"
         self.set_state_attack("without")
-        self.cooldown_timer = 0
+        self.after_attack_flag = True
+        self.time_after_attack = 0
 
-    def attack(self, player, delta_time):
+    def attack_choiser(self, attack_choice, delta_time):
+        if attack_choice == "attack":
+            self.attack(delta_time)
+        elif attack_choice == "strong_attack":
+            self.strong_attack(delta_time)
+        elif attack_choice == "jump_attack":
+            self.jump_attack(delta_time)
+        elif attack_choice == "jump":
+            self.jump(delta_time)
+        elif attack_choice == "desh":
+            self.desh(delta_time)
+        elif attack_choice == "block":
+            self.block(delta_time)
+        elif attack_choice == "ne_pridumal":
+            self.ne_pridumal(delta_time)
+
+    def attack(self, delta_time):
+        player = self.player
+
+        preparation_time = 0.1
+        hit_time = 0.2
+        recovery_time = 0.1
+
+        hitbox_width = 100
+        hitbox_height = 70
+        offset_x = 65
+        offset_y = -20
+
+        damage = 10
+
         self.attack_timer += delta_time
 
-        self.show_attack_hitbox(
-            width=100,
-            height=60,
-            offset_x=70,
-            offset_y=-20
-        )
+        if self.attack_timer < preparation_time:
+            self.hide_attack_hitbox(self.attack_hitbox)
 
-        if self.attack_timer >= 0.3:
-            self.finish_attack()
+        elif self.attack_timer < preparation_time + hit_time:
+            self.show_attack_hitbox(
+                self.attack_hitbox,
+                hitbox_width,
+                hitbox_height,
+                offset_x,
+                offset_y
+            )
 
-    def strong_attack(self, player, delta_time):
+            if not self.attack_damaged:
+                if arcade.check_for_collision(self.attack_hitbox, player):
+                    player.take_damage(damage)
+                    self.attack_damaged = True
+
+        elif self.attack_timer >= preparation_time + hit_time + recovery_time:
+            self.finish_attack(self.attack_hitbox)
+
+    def strong_attack(self, delta_time):
+        player = self.player
+
+        preparation_time = 0.1
+        hit_time = 0.15
+        recovery_time = 0.1
+
+        hitbox_width = 120
+        hitbox_height = 90
+        offset_x = 65
+        offset_y = -20
+
+        damage = 20
+
         self.attack_timer += delta_time
-        self.show_attack_hitbox(
-            width=180,
-            height=100,
-            offset_x=100,
-            offset_y=-20
-        )
 
-        if self.attack_timer >= 0.6:
-            self.finish_attack()
+        if self.attack_timer < preparation_time:
+            self.hide_attack_hitbox(self.attack_hitbox)
 
-    def jump_attack(self, player):
-        #расчитаю дугу к игроку и урон при подении на игрока
-        pass
+        elif self.attack_timer < preparation_time + hit_time:
+            self.show_attack_hitbox(
+                self.attack_hitbox,
+                hitbox_width,
+                hitbox_height,
+                offset_x,
+                offset_y
+            )
 
-    def jump(self, player):
-        #урон под себя при прыжке
-        pass
+            if not self.attack_damaged:
+                if arcade.check_for_collision(self.attack_hitbox, player):
+                    player.take_damage(damage)
+                    self.attack_damaged = True
 
-    def desh(self, player):
-        #деш к игроку и урон при столкновении
-        pass
+        elif self.attack_timer >= preparation_time + hit_time + recovery_time:
+            self.finish_attack(self.attack_hitbox)
 
-    def block(self, player):
-        #резист урона
-        pass
+    def start_jump(self):
+        self.jump_start_x = self.center_x
+        self.jump_start_y = self.center_y
 
-    def ne_pridumal(self, player):
-        #не придумал пока что
-        pass
+        self.jump_target_x = self.player.center_x
+        self.jump_target_y = self.jump_start_y
 
-    
+        self.jump_height = 150
+        self.jump_duration = 0.8
+        self.jump_damage = 20
+
+        self.attack_timer = 0
+        self.jump_damaged = False
+
+        self.set_state("attack")
+        self.set_state_attack("jump_attack")
+
+    def start_jump_in_place(self):
+        self.jump_start_x = self.center_x
+        self.jump_start_y = self.center_y
+
+        self.jump_height = 120
+        self.jump_duration = 0.7
+        self.jump_damage = 15
+
+        self.attack_timer = 0
+        self.jump_damaged = False
+
+        self.set_state("attack")
+        self.set_state_attack("jump")
+
+
+    def jump_attack(self, delta_time):
+        landing_damage_time = 0.12
+
+        self.attack_timer += delta_time
+        if self.attack_timer < self.jump_duration:
+            t = self.attack_timer / self.jump_duration
+            self.center_x = self.jump_start_x + (self.jump_target_x - self.jump_start_x) * t
+            self.center_y = self.jump_start_y + 4 * self.jump_height * t * (1 - t)
+            self.hide_attack_hitbox(self.landing_hitbox)
+        else:
+            self.center_x = self.jump_target_x
+            self.center_y = self.jump_target_y
+
+            self.show_attack_hitbox(self.landing_hitbox, 120, 70, 0, -20)
+
+            if not self.jump_damaged:
+                if arcade.check_for_collision(
+                    self.landing_hitbox,
+                    self.player
+                ):
+                    self.player.take_damage(self.jump_damage)
+                    self.jump_damaged = True
+
+            if self.attack_timer >= self.jump_duration + landing_damage_time:
+                self.finish_attack(self.landing_hitbox)
+
+    def jump(self, delta_time):
+        landing_damage_time = 0.12
+        self.attack_timer += delta_time
+        if self.attack_timer < self.jump_duration:
+            t = self.attack_timer / self.jump_duration
+            self.center_y = self.jump_start_y + 4 * self.jump_height * t * (1 - t)
+
+            self.hide_attack_hitbox(self.jump_hitbox)
+        else:
+            self.center_x = self.jump_start_x
+            self.center_y = self.jump_start_y
+
+            self.show_attack_hitbox(self.jump_hitbox, 140, 70, 0, -20)
+
+            if not self.jump_damaged:
+                if arcade.check_for_collision(
+                    self.jump_hitbox,
+                    self.player
+                ):
+                    self.player.take_damage(self.jump_damage)
+                    self.jump_damaged = True
+
+            if self.attack_timer >= self.jump_duration + landing_damage_time:
+                self.finish_attack(self.jump_hitbox)
+
+    def start_dash(self):
+        self.dash_start_x = self.center_x
+        self.dash_start_y = self.center_y
+        if self.player.center_x > self.center_x:
+            self.direction = "right"
+            direction = 1
+        else:
+            self.direction = "left"
+            direction = -1
+
+        self.dash_target_x = self.center_x + self.dash_distance * direction
+        self.dash_target_y = self.center_y
+
+        self.attack_timer = 0
+        self.dash_damaged = False
+
+        self.set_state("attack")
+        self.set_state_attack("desh")
+
+    def desh(self, delta_time):
+        self.attack_timer += delta_time
+
+        if self.attack_timer < self.dash_delay:
+            return
+
+        dash_time = self.attack_timer - self.dash_delay
+
+        if dash_time < self.dash_duration:
+            t = dash_time / self.dash_duration
+
+            self.center_x = self.dash_start_x + (self.dash_target_x - self.dash_start_x) * t
+            
+            self.center_y = self.dash_start_y
+            if not self.dash_damaged:
+                if arcade.check_for_collision(self, self.player):
+                    self.player.take_damage(self.dash_damage)
+                    self.dash_damaged = True
+        else:
+            self.center_x = self.dash_target_x
+            self.center_y = self.dash_target_y
+
+            self.finish_attack(self.attack_hitbox)
+
+    def block(self, delta_time):
+        self.finish_attack(self.attack_hitbox)
+
+
+    def ne_pridumal(self, delta_time):
+        self.finish_attack(self.attack_hitbox)
